@@ -56,7 +56,15 @@ import Foundation
             ("Recovery reset rechecks an externally changed protected original", testRecoveryResetExternalChange),
             ("Encoded snapshot size limits are enforced before enabling recovery", testRecoveryEncodedSizeLimit),
             ("Offline gate rejects new manual and timer-driven probes", testOfflineProbeGate),
-            ("Missing signing entitlement has an accurate non-destructive hint", testMissingKeychainEntitlement)
+            ("Missing signing entitlement has an accurate non-destructive hint", testMissingKeychainEntitlement),
+            ("Profile names preserve schema one compatibility and remain isolated", testProfileNames),
+            ("Profile name validation and write failure preserve existing values", testProfileNameFailures),
+            ("Profile rename and TOML import respect runtime and storage barriers", testProfileFeatureBarriers),
+            ("TOML import validates before replacing the selected configuration", testTOMLImport),
+            ("Unverified TOML import rolls back storage and retains unsaved drafts", testTOMLImportRollback),
+            ("Partial import write failure reports uncertainty and retains editor", testTOMLPartialWriteFailure),
+            ("Diagnostic summary contains only minimal non-secret status", testDiagnosticSummary),
+            ("Successful model verification time follows lifecycle and rejects failure", testLastModelCheck)
         ]
         var failures = 0
         for (name, test) in tests {
@@ -814,6 +822,174 @@ import Foundation
         try check(waitFor { ProbeProtocol.count == 1 }, "network recovery did not reopen probe gate")
         ProbeProtocol.complete(0, body: #"{"models":[]}"#)
         try check(waitFor { f.controller.phase == .ready }, "recovered valid probe rejected")
+    }
+
+    static func testProfileNames() throws {
+        let f = Fixture(); defer { f.cleanup() }
+        // The fixture was migrated using the old optional-field-free shape.
+        try check(storedSlot(f.store)?["displayName"] == nil && f.controller.profileName.isEmpty,
+                  "old schema-1 slot requires a name")
+        try check(f.controller.slotTitle(0) == "配置 1" && f.controller.slotTitle(2) == "配置 3",
+                  "unnamed profiles have no stable numbered fallback")
+        f.controller.profile.serverAddr = "unsaved-naming-draft.example.invalid"
+        try check(f.controller.renameProfile("  家中电脑  "), "rename failed")
+        try check(f.controller.profileName == "家中电脑" && f.controller.slotTitle(0) == "家中电脑",
+                  "trimmed name not published")
+        try check(storedSlot(f.store)?["displayName"] as? String == "家中电脑", "name not protected with its slot")
+        try check(f.controller.selectSlot(1) && f.controller.profileName.isEmpty, "name leaked into second slot")
+        try check(f.controller.renameProfile("办公室") && f.controller.selectSlot(0), "second name not saved")
+        try check(f.controller.profileName == "家中电脑" && f.controller.slotTitle(1) == "办公室",
+                  "slot titles crossed")
+        let reopened = Fixture(store: f.store, defaultsSuite: f.suite); defer { reopened.cleanup() }
+        try check(reopened.controller.profileName == "家中电脑" && reopened.controller.slotTitle(1) == "办公室",
+                  "names did not survive a cold read")
+        try check(!f.defaults.dictionaryRepresentation().values.contains(where: { ($0 as? String) == "家中电脑" }),
+                  "private name was copied to UserDefaults")
+        try check(f.controller.renameProfile("   ") && f.controller.slotTitle(0) == "配置 1",
+                  "blank name did not restore numbered fallback")
+        try check(storedSlot(f.store)?["displayName"] == nil, "blank name was persisted instead of optional absence")
+    }
+
+    static func testProfileNameFailures() throws {
+        let f = Fixture(); defer { f.cleanup() }
+        try check(f.controller.renameProfile("原名称"), "initial name not saved")
+        let original = f.store.value
+        for invalid in ["含\n换行", "\t开头", "含\u{2028}换行", String(repeating: "长", count: 33)] {
+            try check(!f.controller.renameProfile(invalid), "invalid name accepted")
+            try check(f.controller.profileName == "原名称" && f.store.value == original,
+                      "invalid rename changed state")
+        }
+        f.store.saveFails = true
+        try check(!f.controller.renameProfile("不能保存") && f.controller.profileName == "原名称",
+                  "failed write published a new name")
+        try check(f.controller.lastError == f.controller.storageMessage && !f.controller.lastError.contains("32"),
+                  "failed name commit still displays an unrelated validation error")
+        try check(f.store.value == original, "failed rename overwrote the stored name")
+        f.store.saveFails = false
+        f.store.failReadAfterNextSave = true
+        try check(!f.controller.renameProfile("未验证名称"), "unverified rename reported success")
+        try check(f.controller.profileName == "原名称" && f.store.value == original,
+                  "unverified rename did not restore the exact original")
+    }
+
+    static func testProfileFeatureBarriers() throws {
+        let f = Fixture(); defer { f.cleanup() }
+        let original = f.store.value
+        f.runtime.forceOwnership(running: true, stopping: false)
+        try check(!f.controller.renameProfile("运行中") && !f.controller.importTOML("alternate-profile"),
+                  "runtime ownership permitted profile replacement")
+        try check(f.store.value == original && f.controller.profileName.isEmpty,
+                  "blocked action changed a profile")
+        f.runtime.forceOwnership(running: false, stopping: false)
+        let lockedStore = MemoryStore("protected-test-profile"); lockedStore.loadFails = true
+        let locked = Fixture(store: lockedStore); defer { locked.cleanup() }
+        try check(!locked.controller.renameProfile("锁定") && !locked.controller.importTOML("alternate-profile"),
+                  "locked store permitted profile replacement")
+        try check(lockedStore.writes == 0, "locked feature attempted a write")
+    }
+
+    static func testTOMLImport() throws {
+        let f = Fixture(); defer { f.cleanup() }
+        try check(f.controller.renameProfile("保留名称"), "name setup failed")
+        f.controller.profile.serverAddr = "unsaved-import-draft.example.invalid"
+        f.controller.configText = "unsaved-import-toml"
+        let original = f.store.value
+        let originalProfile = f.controller.profile
+        for invalid in ["", " \n ", "invalid-profile", String(repeating: "a", count: 131_073),
+                        String(repeating: "中", count: 43_691)] {
+            try check(!f.controller.importTOML(invalid), "invalid/oversized import accepted")
+            try check(f.controller.configText == "unsaved-import-toml" && f.controller.profile == originalProfile,
+                      "rejected import discarded current drafts")
+            try check(f.store.value == original, "rejected import wrote storage")
+        }
+        try check(f.controller.importTOML("alternate-profile"), "valid import failed")
+        try check(f.controller.configText == "alternate-profile" && !f.controller.formMode &&
+                  f.controller.endpoint == "http://127.0.0.1:11435", "valid import did not publish parsed profile")
+        try check(f.controller.profileName == "保留名称" && storedTOML(f.store) == "alternate-profile",
+                  "import lost the name or protected TOML")
+        try check(storedTOML(f.store, 1) == FrpcController.sampleConfig, "import changed another slot")
+        let boundary = String(repeating: "a", count: 131_072)
+        try check(f.controller.importTOML(boundary) && storedTOML(f.store) == boundary,
+                  "128 KiB import boundary does not match the connection limit")
+    }
+
+    static func testTOMLImportRollback() throws {
+        let f = Fixture(); defer { f.cleanup() }
+        let original = f.store.value
+        let endpoint = f.controller.endpoint
+        f.controller.configText = "current-unsaved-toml"
+        f.controller.profile.serverAddr = "current-unsaved-host.example.invalid"
+        let draft = f.controller.profile
+        try check(!f.controller.importTOML("invalid-profile"), "invalid import setup unexpectedly succeeded")
+        f.store.failReadAfterNextSave = true
+        try check(!f.controller.importTOML("alternate-profile"), "unverified import reported success")
+        try check(f.store.value == original && f.controller.configText == "current-unsaved-toml" &&
+                  f.controller.profile == draft && f.controller.endpoint == endpoint,
+                  "unverified import lost the old storage, endpoint or draft")
+        try check(f.controller.storageMessage.contains("已恢复原存储"), "successful rollback not explained")
+        try check(f.controller.lastError == f.controller.storageMessage && !f.controller.lastError.contains("检查配置格式"),
+                  "failed import commit still displays an unrelated parser error")
+    }
+
+    static func testTOMLPartialWriteFailure() throws {
+        let f = Fixture(); defer { f.cleanup() }
+        f.controller.configText = "preserve-editor-on-partial-write"
+        let profile = f.controller.profile
+        f.store.acceptNextWriteThenFail = true
+        try check(!f.controller.importTOML("alternate-profile"), "partially accepted import reported success")
+        try check(f.controller.configText == "preserve-editor-on-partial-write" && f.controller.profile == profile,
+                  "partial write discarded the editor")
+        try check(f.controller.storageMessage.contains("恢复也未确认"), "uncertain rollback claimed success")
+    }
+
+    static func testDiagnosticSummary() throws {
+        let f = Fixture(); defer { f.cleanup() }
+        try check(f.controller.renameProfile("private-profile-name"), "diagnostic name setup failed")
+        f.controller.profile.serverAddr = "private-host.example.invalid"
+        f.controller.profile.token = "private-token-fixture"
+        f.controller.profile.secretKey = "private-secret-fixture"
+        try startAndWait(f)
+        f.controller.testTunnel()
+        try check(waitFor { ProbeProtocol.count == 1 }, "diagnostic probe absent")
+        ProbeProtocol.complete(0, body: #"{"models":[{"name":"private-model-name"}]}"#)
+        try check(waitFor { f.controller.phase == .ready }, "diagnostic success absent")
+        f.runtime.emitLog("private-log-fixture")
+        drain()
+        let report = f.controller.diagnosticSummary()
+        for value in ["private-profile-name", "private-host.example.invalid", "private-token-fixture",
+                      "private-secret-fixture", "private-model-name", "private-log-fixture", "127.0.0.1", "11434"] {
+            try check(!report.contains(value), "diagnostic summary contains private value")
+        }
+        try check(report.contains("配置槽：1 / 3") && report.contains("模型数量：1") && report.contains("FrpClient"),
+                  "diagnostic summary lacks useful minimal status")
+    }
+
+    static func testLastModelCheck() throws {
+        let f = Fixture(); defer { f.cleanup() }
+        try startAndWait(f)
+        try check(f.controller.lastModelCheck == nil, "new task inherited old success time")
+        f.controller.testTunnel()
+        try check(waitFor { ProbeProtocol.count == 1 }, "timestamp probe absent")
+        ProbeProtocol.complete(0, body: #"{"models":[]}"#)
+        try check(waitFor { f.controller.lastModelCheck != nil }, "valid success did not record verification time")
+        let successful = f.controller.lastModelCheck
+        f.controller.testTunnel()
+        try check(waitFor { ProbeProtocol.count == 2 }, "second timestamp probe absent")
+        ProbeProtocol.complete(1, status: 500, body: "failure")
+        try check(waitFor { !f.controller.isTesting }, "failure probe did not complete")
+        try check(f.controller.lastModelCheck == successful, "failed probe changed successful verification time")
+        f.controller.stop()
+        try check(waitFor { f.controller.phase == .stopped }, "timestamp session did not stop")
+        try check(f.controller.lastModelCheck == nil, "stopped session retained old verification time")
+        try check(f.controller.selectSlot(1) && f.controller.lastModelCheck == nil && f.controller.selectSlot(0),
+                  "slot switch retained old verification time")
+        try startAndWait(f)
+        f.controller.testTunnel()
+        try check(waitFor { ProbeProtocol.count == 3 }, "restarted timestamp probe absent")
+        ProbeProtocol.complete(2, body: #"{"models":[]}"#)
+        try check(waitFor { f.controller.lastModelCheck != nil }, "restarted success time absent")
+        f.controller.networkChanged(available: false)
+        try check(f.controller.lastModelCheck == nil, "offline session still has a current verification timestamp")
     }
 
 }

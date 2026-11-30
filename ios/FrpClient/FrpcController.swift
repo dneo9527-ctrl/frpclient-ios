@@ -55,6 +55,8 @@ private struct StoredProfile: Codable, Equatable {
     var profile: ConnectionProfile
     var formMode: Bool
     var isCustomConfig: Bool
+    // Optional so schema-1 records written before profile naming still decode.
+    var displayName: String? = nil
 }
 
 private struct StoredProfiles: Codable, Equatable {
@@ -250,6 +252,7 @@ final class FrpcController: ObservableObject {
         }
     }
     @Published var profile = ConnectionProfile()
+    @Published private(set) var profileName = ""
     @Published private(set) var selectedSlot = 0
     @Published var formMode = true
     @Published var isCustomConfig = false
@@ -259,6 +262,7 @@ final class FrpcController: ObservableObject {
     @Published private(set) var statusDetail = "填写配置后，点击连接。"
     @Published private(set) var lastError = ""
     @Published private(set) var testResult = "尚未测试"
+    @Published private(set) var lastModelCheck: Date?
     @Published private(set) var models: [String] = []
     @Published private(set) var endpoint = "http://127.0.0.1:11434"
     @Published private(set) var storageMessage = ""
@@ -607,6 +611,7 @@ final class FrpcController: ObservableObject {
         let slot = storedProfiles.slots[selectedSlot]
         configText = slot.configText
         profile = slot.profile
+        profileName = Self.validProfileName(slot.displayName ?? "") ?? ""
         formMode = slot.formMode
         isCustomConfig = slot.isCustomConfig
         if let info = try? runtime.configInfo(slot.configText) {
@@ -618,8 +623,129 @@ final class FrpcController: ObservableObject {
         var bundle = storedProfiles
         bundle.selectedSlot = selectedSlot
         bundle.slots[selectedSlot] = StoredProfile(configText: configText, profile: profile,
-                                                   formMode: formMode, isCustomConfig: isCustomConfig)
+                                                   formMode: formMode, isCustomConfig: isCustomConfig,
+                                                   displayName: profileName.isEmpty ? nil : profileName)
         return bundle
+    }
+
+    private static func validProfileName(_ value: String) -> String? {
+        guard !value.unicodeScalars.contains(where: {
+            CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0)
+        }) else { return nil }
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.count <= 32 ? name : nil
+    }
+
+    func slotTitle(_ index: Int) -> String {
+        guard storedProfiles.slots.indices.contains(index) else { return "配置" }
+        let value = index == selectedSlot ? profileName : storedProfiles.slots[index].displayName ?? ""
+        let name = Self.validProfileName(value) ?? ""
+        return name.isEmpty ? "配置 \(index + 1)" : name
+    }
+
+    /// A candidate is not published to the editor until the protected write
+    /// has been read back. If a provider accepted an unverified write, attempt
+    /// to restore its exact previous value without discarding in-memory drafts.
+    private func commitProfileChange(_ candidate: StoredProfiles) -> Bool {
+        let previous = storedProfiles
+        do {
+            let original = try store.load()
+            let rollback: String
+            if let original { rollback = original }
+            else { rollback = String(decoding: try JSONEncoder().encode(previous), as: UTF8.self) }
+            do {
+                try persist(candidate)
+                return true
+            } catch {
+                storedProfiles = previous
+                let restored: Bool
+                do {
+                    // A failed API may have made no change at all. Verify
+                    // that case before issuing any additional storage write.
+                    if try store.load() != original { try writeVerifiedConfig(rollback) }
+                    restored = true
+                } catch { restored = false }
+                storageMessage = restored
+                    ? "保存未验证成功，已恢复原存储；当前草稿仍保留。请解锁设备后重试。"
+                    : "保存未验证成功，原存储的恢复也未确认；当前草稿仍保留。请保留原配置来源并核对钥匙串状态。"
+                return false
+            }
+        } catch {
+            storageMessage = "钥匙串暂不可读取，未改动配置；当前草稿仍保留。请解锁设备后重试。"
+            return false
+        }
+    }
+
+    @discardableResult func renameProfile(_ name: String) -> Bool {
+        guard canEdit else { lastError = configEditMessage; return false }
+        guard let name = Self.validProfileName(name) else {
+            lastError = "配置名称最多 32 个字符，不能包含换行或控制字符。"
+            return false
+        }
+        var candidate = currentStoredProfiles()
+        candidate.slots[selectedSlot].displayName = name.isEmpty ? nil : name
+        guard commitProfileChange(candidate) else { lastError = storageMessage; return false }
+        profileName = name
+        lastError = ""
+        storageMessage = "配置名称与草稿已保存到本机钥匙串。"
+        return true
+    }
+
+    @discardableResult func importTOML(_ text: String) -> Bool {
+        guard canEdit else { lastError = configEditMessage; return false }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              text.utf8.count <= 131_072 else {
+            lastError = "请选择非空的 UTF-8 TOML 配置，大小需在 128 KB 以内。"
+            return false
+        }
+        do {
+            let info = try runtime.configInfo(text)
+            var candidate = currentStoredProfiles()
+            candidate.slots[selectedSlot] = StoredProfile(configText: text, profile: info.profile,
+                formMode: false, isCustomConfig: info.customConfig,
+                displayName: profileName.isEmpty ? nil : profileName)
+            guard commitProfileChange(candidate) else { lastError = storageMessage; return false }
+            loadSelectedSlot()
+            generation &+= 1
+            cancelRetry()
+            invalidateTest()
+            activeInfo = nil; activeConfig = ""
+            clearLog(); lastError = ""
+            phase = .stopped
+            statusDetail = "TOML 已导入到当前配置，检查后可连接。"
+            storageMessage = "TOML 已验证并保存到本机钥匙串；高级选项保持原样。"
+            return true
+        } catch {
+            // Parser diagnostics may contain private configuration values.
+            lastError = "无法导入 TOML，请检查配置格式；原配置和当前草稿均保留。"
+            return false
+        }
+    }
+
+    /// Deliberately excludes addresses, ports, profile/model names, raw logs,
+    /// errors and TOML. Copying this report cannot expose the connection data.
+    func diagnosticSummary() -> String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "未知"
+        let build = info["CFBundleVersion"] as? String ?? "未知"
+        let storage: String
+        switch storageState {
+        case .available: storage = "可读取"
+        case .temporarilyUnavailable: storage = "暂不可读取"
+        case .corrupt: storage = "数据无法识别"
+        case .unsupportedVersion: storage = "格式版本不兼容"
+        }
+        return """
+        FrpClient \(version) (\(build))
+        frp 内核：\(frpVersion)
+        配置槽：\(selectedSlot + 1) / 3
+        状态：\(phase.title)
+        模型接口验证：\(isTesting ? "进行中" : phase == .ready ? "当前验证有效" : "无当前有效验证")
+        模型数量：\(models.count)
+        配置存储：\(storage)
+        后台连接辅助：\(backgroundEnabled ? "开启" : "关闭")
+        此摘要不含服务器、端口、配置名称、模型名称、密钥或完整配置。
+        """
     }
 
     private func persist(_ bundle: StoredProfiles) throws {
@@ -876,7 +1002,7 @@ final class FrpcController: ObservableObject {
     private func invalidateTest() {
         testGeneration &+= 1
         testTask?.cancel(); testTask = nil; isTesting = false
-        testResult = "尚未测试"; models = []
+        testResult = "尚未测试"; models = []; lastModelCheck = nil
     }
 
     func testTunnel() {
@@ -907,6 +1033,7 @@ final class FrpcController: ObservableObject {
                 do {
                     self.models = try ModelList.names(from: data ?? Data())
                     self.phase = .ready; self.lastError = ""
+                    self.lastModelCheck = Date()
                     self.testResult = self.models.isEmpty ? "接口可用，当前没有已安装模型。" : "接口可用，发现 \(self.models.count) 个模型。"
                     self.statusDetail = "将下方地址填入聊天客户端；模型推理需在聊天客户端中确认。"
                 } catch { self.probeFailed("响应不是有效的 Ollama 模型列表。") }

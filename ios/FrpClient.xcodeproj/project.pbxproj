@@ -15,6 +15,10 @@
 		100000000000000000000037 /* Frpclib.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 100000000000000000000047 /* Frpclib.xcframework */; };
 		100000000000000000000038 /* Frpclib.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 100000000000000000000047 /* Frpclib.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		100000000000000000000039 /* CoreLocation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 100000000000000000000048 /* CoreLocation.framework */; };
+		100000000000000000000070 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000080 /* AppTheme.swift */; };
+		100000000000000000000071 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000081 /* SettingsView.swift */; };
+		100000000000000000000072 /* UIFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000082 /* UIFixture.swift */; };
+		200000000000000000000031 /* PanelUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000041; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -41,6 +45,11 @@
 		100000000000000000000046 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		100000000000000000000047 /* Frpclib.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Frpclib.xcframework; path = Frpclib.xcframework; sourceTree = "<group>"; };
 		100000000000000000000048 /* CoreLocation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreLocation.framework; path = System/Library/Frameworks/CoreLocation.framework; sourceTree = SDKROOT; };
+		100000000000000000000080 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
+		100000000000000000000081 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		100000000000000000000082 /* UIFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIFixture.swift; sourceTree = "<group>"; };
+		200000000000000000000041 /* PanelUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelUITests.swift; sourceTree = "<group>"; };
+		200000000000000000000011 /* PanelUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PanelUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -53,12 +62,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		200000000000000000000021 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		100000000000000000000002 /* FrpClient */ = {
 			isa = PBXGroup;
 			children = (
+				200000000000000000000003 /* Panel Tests */,
 				100000000000000000000003 /* FrpClient */,
 				100000000000000000000004 /* Frameworks */,
 				100000000000000000000005 /* Products */,
@@ -68,6 +79,9 @@
 		100000000000000000000003 /* FrpClient */ = {
 			isa = PBXGroup;
 			children = (
+				100000000000000000000080 /* AppTheme.swift */,
+				100000000000000000000081 /* SettingsView.swift */,
+				100000000000000000000082 /* UIFixture.swift */,
 				100000000000000000000041 /* FrpClientApp.swift */,
 				100000000000000000000042 /* ContentView.swift */,
 				100000000000000000000043 /* FrpcController.swift */,
@@ -90,6 +104,7 @@
 		100000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				200000000000000000000011 /* PanelUITests.xctest */,
 				100000000000000000000011 /* FrpClient.app */,
 			);
 			name = Products;
@@ -104,8 +119,15 @@
 			path = Frameworks;
 			sourceTree = "<group>";
 		};
+		200000000000000000000003 /* Panel Tests */ = {isa = PBXGroup; children = (200000000000000000000041,); path = ../tests; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
+/* Begin PBXContainerItemProxy section */
+        200000000000000000000091 = {isa = PBXContainerItemProxy; containerPortal = 100000000000000000000001; proxyType = 1; remoteGlobalIDString = 100000000000000000000010; remoteInfo = FrpClient; };
+/* End PBXContainerItemProxy section */
+/* Begin PBXTargetDependency section */
+        200000000000000000000090 = {isa = PBXTargetDependency; target = 100000000000000000000010; targetProxy = 200000000000000000000091; };
+/* End PBXTargetDependency section */
 /* Begin PBXNativeTarget section */
 		100000000000000000000010 /* FrpClient */ = {
 			isa = PBXNativeTarget;
@@ -124,6 +146,7 @@
 			productReference = 100000000000000000000011 /* FrpClient.app */;
 			productType = "com.apple.product-type.application";
 		};
+		200000000000000000000010 /* PanelUITests */ = {isa = PBXNativeTarget; buildConfigurationList = 200000000000000000000051; buildPhases = (200000000000000000000020,200000000000000000000021,200000000000000000000022,); buildRules = (); dependencies = (200000000000000000000090,); name = PanelUITests; productName = PanelUITests; productReference = 200000000000000000000011; productType = "com.apple.product-type.bundle.ui-testing"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -150,6 +173,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				200000000000000000000010 /* PanelUITests */,
 				100000000000000000000010 /* FrpClient */,
 			);
 		};
@@ -164,6 +188,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		200000000000000000000022 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -171,6 +196,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				100000000000000000000070 /* AppTheme.swift in Sources */,
+				100000000000000000000071 /* SettingsView.swift in Sources */,
+				100000000000000000000072 /* UIFixture.swift in Sources */,
 				100000000000000000000031 /* FrpClientApp.swift in Sources */,
 				100000000000000000000032 /* ContentView.swift in Sources */,
 				100000000000000000000033 /* FrpcController.swift in Sources */,
@@ -178,6 +206,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		200000000000000000000020 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (200000000000000000000031,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -306,7 +335,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -319,7 +348,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.3.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lresolv",
@@ -336,7 +365,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
 					"$(inherited)",
@@ -349,7 +378,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.3.0;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-lresolv",
@@ -361,6 +390,30 @@
 			};
 			name = Release;
 		};
+        200000000000000000000062 = {isa = XCBuildConfiguration; buildSettings = {
+            CODE_SIGN_STYLE = Automatic;
+            GENERATE_INFOPLIST_FILE = YES;
+            IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+            PRODUCT_BUNDLE_IDENTIFIER = com.doc.frpclient.paneltests;
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            SDKROOT = iphoneos;
+            SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+            SWIFT_VERSION = 5.0;
+            TARGETED_DEVICE_FAMILY = 1;
+            TEST_TARGET_NAME = FrpClient;
+        }; name = Debug; };
+        200000000000000000000063 = {isa = XCBuildConfiguration; buildSettings = {
+            CODE_SIGN_STYLE = Automatic;
+            GENERATE_INFOPLIST_FILE = YES;
+            IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+            PRODUCT_BUNDLE_IDENTIFIER = com.doc.frpclient.paneltests;
+            PRODUCT_NAME = "$(TARGET_NAME)";
+            SDKROOT = iphoneos;
+            SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+            SWIFT_VERSION = 5.0;
+            TARGETED_DEVICE_FAMILY = 1;
+            TEST_TARGET_NAME = FrpClient;
+        }; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -382,6 +435,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		200000000000000000000051 = {isa = XCConfigurationList; buildConfigurations = (200000000000000000000062,200000000000000000000063,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
 /* End XCConfigurationList section */
 	};
 	rootObject = 100000000000000000000001 /* Project object */;
